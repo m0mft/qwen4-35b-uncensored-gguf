@@ -1,0 +1,78 @@
+name: Mirror Qwen4 AD-IQ2_XXS v6 to Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag name
+        required: true
+        default: v6-iq2_xxs
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free extra runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
+          df -h /
+
+      - name: Create or ensure GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || 'v6-iq2_xxs' }}
+        run: |
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "${{ github.repository }}" \
+              --title "Qwen4-35B-A3B-Uncensored v6 (AD-IQ2_XXS + Repair LoRA)" \
+              --notes "Multi-part mirror (<2 GiB parts) of AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF (v6 AD-IQ2_XXS + Repair LoRA). Reassemble each shard with \`cat <shard>.part* > <shard>\`."
+          fi
+
+      - name: Stream, split, and upload Shard 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || 'v6-iq2_xxs' }}
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/work && cd /tmp/work
+          NAME="Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS-00001-of-00002.gguf"
+          URL="https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/v6/${NAME}"
+          curl -fL --retry 5 --retry-delay 5 "$URL" \
+            | tee >(sha256sum | awk -v n="$NAME" '{print $1 "  " n}' > "${NAME}.sha256") \
+            | split -b 1900m -d -a 2 - "${NAME}.part"
+          ls -lh
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber "${NAME}".part* "${NAME}.sha256"
+          rm -f "${NAME}".part* "${NAME}.sha256"
+
+      - name: Stream, split, and upload Shard 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || 'v6-iq2_xxs' }}
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/work && cd /tmp/work
+          NAME="Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS-00002-of-00002.gguf"
+          URL="https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/v6/${NAME}"
+          curl -fL --retry 5 --retry-delay 5 "$URL" \
+            | tee >(sha256sum | awk -v n="$NAME" '{print $1 "  " n}' > "${NAME}.sha256") \
+            | split -b 1900m -d -a 2 - "${NAME}.part"
+          ls -lh
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber "${NAME}".part* "${NAME}.sha256"
+          rm -f "${NAME}".part* "${NAME}.sha256"
+
+      - name: Download and upload Repair LoRA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || 'v6-iq2_xxs' }}
+        run: |
+          mkdir -p /tmp/work && cd /tmp/work
+          NAME="Qwen4-35B-A3B-Uncensored-Repair-LoRA.gguf"
+          URL="https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/v6/${NAME}"
+          curl -fL --retry 5 --retry-delay 5 -o "$NAME" "$URL"
+          sha256sum "$NAME" > "${NAME}.sha256"
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber "$NAME" "${NAME}.sha256"
+          rm -f "$NAME" "${NAME}.sha256"
